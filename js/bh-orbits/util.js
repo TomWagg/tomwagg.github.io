@@ -243,6 +243,8 @@
         <dt>Eccentricity</dt><dd>${BHO.withErr(o.ecc_gal, o.ecc_gal_err, (v) => BHO.fmt(v, 2))}</dd>
         <dt>L<sub>z</sub> / L<sub>z,⊙</sub></dt><dd>${BHO.withErr(o.Lz, o.Lz_err, (v) => BHO.fmt(v, 2))}</dd>
         <dt>E</dt><dd>${BHO.withErr(o.E, o.E_err, (v) => BHO.fmt(v, 2))} ×10<sup>5</sup> km²/s²</dd>
+        <dt>J<sub>R</sub>, J<sub>z</sub></dt><dd>${BHO.sig(o.J_R)}, ${BHO.sig(o.J_z)} kpc km/s</dd>
+        <dt>v<sub>R</sub>, v<sub>φ</sub>, v<sub>z</sub></dt><dd>${BHO.fmt(o.v_R, 0)}, ${BHO.fmt(o.v_phi, 0)}, ${BHO.fmt(o.v_z, 0)} km/s</dd>
         ${bh ? `<dt>M<sub>BH</sub>, M<sub>★</sub></dt><dd>${BHO.sig(o.m_bh)}, ${BHO.sig(o.m_star, 2)} M<sub>⊙</sub></dd>
                <dt>P<sub>orb</sub>, e<sub>orb</sub></dt><dd>${BHO.sig(o.period, 4)} d, ${BHO.fmt(o.ecc, 2)}</dd>` : ""}
       </dl>
@@ -267,6 +269,8 @@
       row("μ<sub>δ</sub>", `${BHO.pmAuto(o.pmdec, o.pmdec_err)} mas/yr`),
       row("v<sub>r</sub>", `${BHO.pmAuto(o.rv, o.rv_err)} km/s`),
       row("Now at (X, Y, Z)", `${o.xyz_now.map((v) => BHO.fmt(v, 2)).join(", ")} kpc`),
+      ...(BHO.ok(o.v_phi) ? [row("v<sub>R</sub>, v<sub>φ</sub>, v<sub>z</sub>",
+        `${[o.v_R, o.v_phi, o.v_z].map((v) => BHO.fmt(v, 1)).join(", ")} km/s<span class="sub">Galactocentric; v<sub>φ</sub> &gt; 0 is prograde</span>`)] : []),
     ]));
 
     groups.push(group("Galactic orbit", [
@@ -279,6 +283,9 @@
       row("L<sub>z</sub> / L<sub>z,⊙</sub>", `${BHO.withErr(o.Lz, o.Lz_err, (v) => BHO.fmt(v, 3))}` +
         `<span class="sub">${BHO.withErr(o.Lz_kms, o.Lz_kms_err, (v) => BHO.sig(v, 4))} kpc km/s</span>`),
       row("Energy", `${BHO.withErr(o.E, o.E_err, (v) => BHO.fmt(v, 3))} ×10<sup>5</sup> km²/s²`),
+      ...(BHO.ok(o.J_R) ? [
+        row("J<sub>R</sub>", `${BHO.withErr(o.J_R, o.J_R_err, (v) => BHO.sig(v, 4))} kpc km/s`),
+        row("J<sub>z</sub>", `${BHO.withErr(o.J_z, o.J_z_err, (v) => BHO.sig(v, 4))} kpc km/s`)] : []),
       row("Direction", o.direction[0].toUpperCase() + o.direction.slice(1)),
     ]));
 
@@ -290,6 +297,21 @@
         row("M<sub>BH</sub>", `${BHO.pmAuto(o.m_bh, o.m_bh_err)} M<sub>⊙</sub>`),
         row("M<sub>★</sub>", `${BHO.pmAuto(o.m_star, o.m_star_err)} M<sub>⊙</sub>`),
         row("Semi-major axis", a ? `${BHO.sig(a, 3)} AU` : "—"),
+      ]));
+
+      // companion abundances (many companions have only [Fe/H], or none) and population membership
+      const POPS = [["low_alpha", "Low-α disc"], ["high_alpha", "High-α disc"], ["halo", "Halo"]];
+      const probs = (p) => (p ? POPS.map(([k, label]) => `${label} ${BHO.fmt(p[k], 2)}`).join("<br>") : "—");
+      const cls = o.classification || {};
+      const abundRows = o.abund_tier === "none" || !BHO.ok(o.feh)
+        ? [row("Abundances", "Not measured")]
+        : [row("[Fe/H]", BHO.pmAuto(o.feh, o.feh_err)),
+           row("[Mg/Fe]", BHO.ok(o.mg_fe) ? BHO.pmAuto(o.mg_fe, o.mg_fe_err) : "Not measured")];
+      groups.push(group("Companion &amp; population", [
+        ...abundRows,
+        ...(o.classification ? [
+          row("From orbit", probs(cls.kin)),
+          row("From abundances", cls.abnd ? probs(cls.abnd) : "No abundances")] : []),
       ]));
     }
 

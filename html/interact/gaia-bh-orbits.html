@@ -45,15 +45,41 @@
 
   <div class="container-fluid page">
     <header class="site-header text-center">
-      <p class="fs-1 mb-1 fw-bolder mb-0">The Galactic orbits of the Gaia Black holes</p>
+      <p class="fs-1 mb-1 fw-bolder mb-0"><a href="#/" class="site-title">The Galactic orbits of the Gaia Black holes</a></p>
       <p class="fs-5 mb-4">Tom Wagg and Adrian Price-Whelan</p>
       <nav class="view-tabs" aria-label="Views">
+        <a class="btn view-pill rounded-pill" href="#/" data-view="home">Overview</a>
         <a class="btn view-pill rounded-pill" href="#/gallery" data-view="gallery">Black hole gallery</a>
         <a class="btn view-pill rounded-pill" href="#/explore" data-view="explore">Orbit explorer</a>
       </nav>
     </header>
 
     <main>
+      <!-- ============================ Landing ============================ -->
+      <section id="view-home" class="view" hidden>
+        <div class="home-grid">
+          <figure class="panel home-plot">
+            <div id="home-orbits"></div>
+          </figure>
+          <div class="home-side">
+            <p class="home-lede">
+              All <span data-fill="n-bh">—</span> Gaia black holes moving through the Milky Way at once.
+              Each orbit is traced back <span data-fill="integration">—</span> in a model of the Galaxy's
+              gravitational potential and played forward to the present day.
+            </p>
+            <p class="hint text-start m-0">Hover over a black hole to pause and see its details, or click it to open it in the gallery. You can zoom in and pan around, then double click to reset.</p>
+            <a class="home-cta" href="#/gallery">
+              <h2>Black hole gallery <span class="arrow" aria-hidden="true">→</span></h2>
+              <p>This page will show you a gallery of the Gaia BHs, each with its Galactic orbit, binary orbit and measured properties.</p>
+            </a>
+            <a class="home-cta" href="#/explore">
+              <h2>Orbit explorer <span class="arrow" aria-hidden="true">→</span></h2>
+              <p>Compare the black holes' orbital properties to those of globular clusters, disc stars from APOGEE, halo substructures and more in various projections.</p>
+            </a>
+          </div>
+        </div>
+      </section>
+
       <!-- ============================ Explorer ============================ -->
       <section id="view-explore" class="view" hidden>
         <div class="toolbar">
@@ -68,6 +94,8 @@
           </div>
         </div>
 
+        <div class="dodd-row chips" role="group" aria-label="Show or hide individual halo substructures" hidden></div>
+
         <div class="scatter-grid">
           <figure class="panel scatter-panel">
             <figcaption>Energy vs. vertical angular momentum</figcaption>
@@ -76,6 +104,14 @@
           <figure class="panel scatter-panel">
             <figcaption>Maximum height vs. Galactic eccentricity</figcaption>
             <div class="scatter-host" id="plot-ecc"></div>
+          </figure>
+          <figure class="panel scatter-panel">
+            <figcaption>Action-space diamond</figcaption>
+            <div class="scatter-host" id="plot-actions"></div>
+          </figure>
+          <figure class="panel scatter-panel">
+            <figcaption>Toomre diagram</figcaption>
+            <div class="scatter-host" id="plot-toomre"></div>
           </figure>
         </div>
         <p class="hint">Hover for details · click to show an orbit · drag to pan · <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + scroll or pinch to zoom · double-click to reset</p>
@@ -148,6 +184,7 @@
   <script src="../../js/bh-orbits/util.js"></script>
   <script src="../../js/bh-orbits/scatter.js"></script>
   <script src="../../js/bh-orbits/orbitview.js"></script>
+  <script src="../../js/bh-orbits/landing.js"></script>
   <script src="../../js/bh-orbits/binary.js"></script>
   <script src="../../js/bh-orbits/app.js"></script>
 </body>

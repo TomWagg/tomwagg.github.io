@@ -8,6 +8,8 @@
     /**
      * @param {HTMLElement} el host element
      * @param {object} opts {x, y: accessors; xErr, yErr: optional 1σ accessors; xLabel, yLabel; xDomain, yDomain; yLog;
+     *                       equalAspect (same data units per pixel on both axes; the domains are widened to fit);
+     *                       yFloor (with equalAspect, widen y upwards only, keeping this lower limit);
      *                       decorate(g, x, y, scatter); onHover(obj, ev); onClick(obj); ariaLabel}
      * Density contours (e.g. of the Galactic discs) can be added with ``setContours`` and are toggled
      * through ``setVisible`` using their key, in the same way as the object types.
@@ -29,6 +31,7 @@
       this.gGrid = svg.append("g").attr("class", "grid");
       const plot = svg.append("g").attr("clip-path", `url(#${this.id}-clip)`);
       this.gDecor = plot.append("g").attr("class", "decor");
+      this.gBg = plot.append("g").attr("class", "bg-points").attr("pointer-events", "none");
       this.gContours = plot.append("g").attr("class", "contours").attr("pointer-events", "none");
       this.gErr = plot.append("g").attr("class", "errbars");
       this.gPoints = plot.append("g").attr("class", "points");
@@ -71,18 +74,35 @@
     }
 
     /**
-     * @param {Array<{key: string, lines: Array<{f: number, x: number[], y: number[]}>}>} sets
-     *   contour polylines in data coordinates, one set per population
+     * @param {Array<{key: string, lines: Array<{f: number, x: number[], y: number[]}>, cls?: string, colour?: string}>} sets
+     *   contour polylines in data coordinates, one set per population (drawn in this order); ``cls`` is an extra
+     *   class and ``colour`` a stroke colour (otherwise the CSS for the key's class sets it)
      */
     setContours(sets) {
       const { yLog } = this.opts;
       this.contourLines = sets.flatMap((set) => set.lines.map((l) => ({
-        key: set.key, f: l.f,
+        key: set.key, f: l.f, cls: set.cls, colour: set.colour,
         pts: l.x.map((x, i) => [x, l.y[i]]).filter((p) => BHO.ok(p[0]) && BHO.ok(p[1]) && (!yLog || p[1] > 0)),
       })));
       this.gContours.selectAll("path.contour").data(this.contourLines).join("path")
-        .attr("class", (d) => `contour ${d.key}`)
+        .attr("class", (d) => `contour ${d.key}${d.cls ? ` ${d.cls}` : ""}`)
         .attr("data-fraction", (d) => d.f)
+        .style("stroke", (d) => d.colour ?? null)
+        .attr("display", (d) => (this.visible[d.key] ? null : "none"));
+      this.update();
+    }
+
+    /**
+     * Small non-interactive points (e.g. members of a small halo substructure), toggled by key.
+     * @param {Array<{key: string, x: number[], y: number[], colour: string}>} sets
+     */
+    setBackgroundPoints(sets) {
+      const { yLog } = this.opts;
+      this.bgPoints = sets.flatMap((set) => set.x.map((x, i) => ({ key: set.key, colour: set.colour, px: x, py: set.y[i] })))
+        .filter((d) => BHO.ok(d.px) && BHO.ok(d.py) && (!yLog || d.py > 0));
+      this.gBg.selectAll("circle").data(this.bgPoints).join("circle")
+        .attr("class", (d) => `bg-pt ${d.key}`).attr("r", 1.9)
+        .style("fill", (d) => d.colour)
         .attr("display", (d) => (this.visible[d.key] ? null : "none"));
       this.update();
     }
@@ -92,6 +112,7 @@
       this.gPoints.selectAll("path.pt").attr("display", (d) => (this.visible[d.obj.type] ? null : "none"));
       this.gErr.selectAll("path.errbar").attr("display", (d) => (this.visible[d.obj.type] ? null : "none"));
       this.gContours.selectAll("path.contour").attr("display", (d) => (this.visible[d.key] ? null : "none"));
+      this.gBg.selectAll("circle").attr("display", (d) => (this.visible[d.key] ? null : "none"));
       this.update();
     }
 
@@ -113,8 +134,17 @@
       const { m, opts } = this;
       this.svg.attr("width", w).attr("height", h).attr("viewBox", `0 0 ${w} ${h}`);
       // ranges are in svg pixels so the zoom transform maps directly onto them
-      this.x0 = d3.scaleLinear().domain(opts.xDomain).range([m.left, w - m.right]);
-      this.y0 = (opts.yLog ? d3.scaleLog() : d3.scaleLinear()).domain(opts.yDomain).range([h - m.bottom, m.top]);
+      let xDomain = opts.xDomain, yDomain = opts.yDomain;
+      if (opts.equalAspect) {
+        // widen whichever axis has room to spare so both share the same data units per pixel
+        const W = w - m.left - m.right, H = h - m.top - m.bottom;
+        const k = Math.max((xDomain[1] - xDomain[0]) / W, (yDomain[1] - yDomain[0]) / H);
+        const widen = (d, span) => { const c = (d[0] + d[1]) / 2; return [c - span / 2, c + span / 2]; };
+        xDomain = widen(xDomain, k * W);
+        yDomain = opts.yFloor !== undefined ? [opts.yFloor, opts.yFloor + k * H] : widen(yDomain, k * H);
+      }
+      this.x0 = d3.scaleLinear().domain(xDomain).range([m.left, w - m.right]);
+      this.y0 = (opts.yLog ? d3.scaleLog() : d3.scaleLinear()).domain(yDomain).range([h - m.bottom, m.top]);
       this.zoom.extent([[m.left, m.top], [w - m.right, h - m.bottom]]);
       this.svg.select(`#${this.id}-clip rect`)
         .attr("x", m.left).attr("y", m.top).attr("width", w - m.left - m.right).attr("height", h - m.top - m.bottom);
@@ -149,6 +179,7 @@
 
       const contourLine = d3.line().x((p) => x(p[0])).y((p) => y(p[1]));
       this.gContours.selectAll("path.contour").attr("d", (d) => contourLine(d.pts));
+      this.gBg.selectAll("circle").filter((d) => this.visible[d.key]).attr("cx", (d) => x(d.px)).attr("cy", (d) => y(d.py));
 
       this.gPoints.selectAll("path.pt").attr("transform", (d) => `translate(${x(d.px)},${y(d.py)})`);
       // ±1σ bars (on a log axis the lower end is kept positive)

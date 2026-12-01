@@ -15,6 +15,8 @@
   const GC_GLYPH = '<path class="ctx-gc" d="M-4.5,0H4.5M0,-4.5V4.5"/>';
 
   const niceHalf = (v) => d3.scaleLinear().domain([-v, v]).nice(10).domain()[1];
+  // shared with the landing animation (landing.js)
+  Object.assign(BHO, { SUN_GLYPH, GC_GLYPH, ICON_PLAY, ICON_PAUSE, niceHalf, DISC_R, DISC_H });
 
   /** X/Y half-range (always including the Sun) and Z half-range (kpc) for an orbit. */
   function orbitExtent(o) {

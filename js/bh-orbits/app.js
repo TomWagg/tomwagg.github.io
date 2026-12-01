@@ -39,15 +39,62 @@
         `<button type="button" class="chip disc ${k}" data-type="${k}" aria-pressed="${state.visible[k]}" title="${esc(tip)}">` +
         `${BHO.discSwatch(k)}${BHO.DISCS[k].label} <span class="count">${CAT.discs[k].n} stars</span></button>`).join(""));
   }
-  chipsEl.addEventListener("click", (e) => {
+  // Dodd+23 halo substructures: one chip opens a row with a toggle for each substructure
+  const dodd = CAT.dodd?.groups ?? [];
+  const doddRow = exploreEl.querySelector(".dodd-row");
+  state.doddOpen = false;
+  if (dodd.length) {
+    // light colours from the paper (helpers/plotting.py); the CSS lightens a few of them in dark mode
+    dodd.forEach((g) => { document.documentElement.style.setProperty(`--${g.key}`, g.colour); state.visible[g.key] = false; });
+    const pct = CAT.dodd.fractions.map((f) => `${Math.round(f * 100)}%`).join(" and ");
+    const tip = `Local halo substructures of Dodd et al. (2023): density contours enclosing ${pct} of the members ` +
+      `for groups with at least ${CAT.dodd.contour_min} stars, and the individual stars otherwise`;
+    chipsEl.insertAdjacentHTML("beforeend", '<span class="chip-sep" aria-hidden="true"></span>' +
+      `<button type="button" class="chip dodd-main" data-type="dodd" aria-pressed="false" aria-expanded="false" title="${esc(tip)}">` +
+      `${doddMainSwatch()}Halo substructure <span class="count">${dodd.length}</span></button>`);
+    const ads = `https://ui.adsabs.harvard.edu/abs/${encodeURIComponent(CAT.dodd.bibcode)}/abstract`;
+    doddRow.innerHTML = `<span class="dodd-lead"><a href="${ads}" target="_blank" rel="noopener">Dodd et al. (2023)</a>:</span>` +
+      dodd.map((g) => `<button type="button" class="chip chip-sm" data-type="${g.key}" aria-pressed="false" ` +
+        `title="${esc(`${g.name}: ${d3.format(",")(g.n)} stars (${g.kind === "contour" ? `${pct} density contours` : "individual stars"})`)}">` +
+        `${doddSwatch(g)}${esc(g.short)}</button>`).join("");
+  }
+  function doddSwatch(g, px = 14) {
+    const c = `var(--${g.key})`;
+    const marks = g.kind === "contour"
+      ? `<ellipse class="contour" style="stroke:${c}" rx="6.5" ry="4.5"/><ellipse class="contour" style="stroke:${c}" rx="2.5" ry="1.7"/>`
+      : [[-4, 2], [0, -3], [4, 1.5], [1, 4]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.9" style="fill:${c}"/>`).join("");
+    return `<svg width="${px}" height="${px}" viewBox="-8 -8 16 16" aria-hidden="true">${marks}</svg>`;
+  }
+  function doddMainSwatch(px = 16) {
+    const pick = (i) => `var(--${dodd[i % dodd.length].key})`;
+    return `<svg width="${px}" height="${px}" viewBox="-8 -8 16 16" aria-hidden="true">` +
+      `<ellipse class="contour" style="stroke:${pick(6)}" rx="6.5" ry="4.5"/>` +
+      `<circle cx="-2.5" cy="-1" r="1.9" style="fill:${pick(7)}"/><circle cx="2.5" cy="1.5" r="1.9" style="fill:${pick(10)}"/></svg>`;
+  }
+
+  function onChip(e) {
     const b = e.target.closest(".chip");
     if (!b) return;
-    state.visible[b.dataset.type] = !state.visible[b.dataset.type];
+    const key = b.dataset.type;
+    if (key === "dodd") {
+      // opening shows every substructure (unless some were already chosen); closing hides them all
+      state.doddOpen = !state.doddOpen;
+      const any = dodd.some((g) => state.visible[g.key]);
+      if (!state.doddOpen || !any) dodd.forEach((g) => { state.visible[g.key] = state.doddOpen; });
+    } else {
+      state.visible[key] = !state.visible[key];
+    }
     applyVisibility();
-  });
+  }
+  chipsEl.addEventListener("click", onChip);
+  doddRow.addEventListener("click", onChip);
 
   function applyVisibility() {
-    chipsEl.querySelectorAll(".chip").forEach((b) => b.setAttribute("aria-pressed", state.visible[b.dataset.type]));
+    chipsEl.querySelectorAll(".chip:not(.dodd-main)").forEach((b) => b.setAttribute("aria-pressed", state.visible[b.dataset.type]));
+    doddRow.querySelectorAll(".chip").forEach((b) => b.setAttribute("aria-pressed", state.visible[b.dataset.type]));
+    const main = chipsEl.querySelector(".dodd-main");
+    if (main) { main.setAttribute("aria-pressed", state.doddOpen); main.setAttribute("aria-expanded", state.doddOpen); }
+    doddRow.hidden = !state.doddOpen;
     scatters.forEach((s) => s.setVisible(state.visible));
   }
 
@@ -105,6 +152,46 @@
     }
   }
 
+  // ---- action diamond: grey outside the allowed region, with what each corner / edge means
+  function decorateActions(g, x, y) {
+    const corners = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+    const EDGE_LABELS = [
+      // text, data position, pixel offset, rotation
+      ["Polar", [0, 1], [0, -9], 0], ["Radial", [0, -1], [0, 17], 0],
+      ["Prograde", [1, 0], [16, 0], 90], ["Retrograde", [-1, 0], [-16, 0], -90],
+      ["In-plane", [0.5, -0.5], [10, 10], -45], ["Out-of-plane", [-0.5, 0.5], [-10, -10], -45],
+    ];
+    if (!g.node().__init) {
+      g.node().__init = true;
+      g.append("path").attr("class", "forbidden").attr("fill-rule", "evenodd");
+      g.append("path").attr("class", "bound");
+      g.selectAll("text.edge-label").data(EDGE_LABELS).join("text").attr("class", "edge-label")
+        .attr("text-anchor", "middle").attr("dy", "0.35em").text((d) => d[0]);
+    }
+    const diamond = "M" + corners.map(([cx, cy]) => `${x(cx)},${y(cy)}`).join("L") + "Z";
+    const big = 1e4;  // px, well beyond the plot even when zoomed out
+    g.select(".forbidden").attr("d", `M${-big},${-big}H${big}V${big}H${-big}Z${diamond}`);
+    g.select(".bound").attr("d", diamond);
+    g.selectAll("text.edge-label").attr("transform", (d) =>
+      `translate(${x(d[1][0]) + d[2][0]},${y(d[1][1]) + d[2][1]}) rotate(${d[3]})`);
+  }
+
+  // ---- Toomre diagram: dashed circles of constant speed relative to the LSR, sqrt(...) < 0 greyed out
+  const vLSR = CAT.meta.v_lsr_kms;
+  const V_CIRCLES = [100, 200, 300, 400, 500, 600, 700];
+  function decorateToomre(g, x, y, sc) {
+    if (!g.node().__init) {
+      g.node().__init = true;
+      g.selectAll("circle.vcircle").data(V_CIRCLES).join("circle").attr("class", "vcircle");
+      g.selectAll("text.vcircle-label").data(V_CIRCLES).join("text").attr("class", "vcircle-label").text((v) => v);
+      g.append("rect").attr("class", "forbidden");
+    }
+    const r = (v) => x(vLSR + v) - x(vLSR);
+    g.selectAll("circle.vcircle").attr("cx", x(vLSR)).attr("cy", y(0)).attr("r", r);
+    g.selectAll("text.vcircle-label").attr("x", x(vLSR) + 4).attr("y", (v) => y(v) - 4);
+    g.select(".forbidden").attr("x", 0).attr("width", sc.w).attr("y", y(0)).attr("height", Math.max(0, sc.h - y(0)));
+  }
+
   // y range also covers the disc contours so they are not clipped when switched on
   const zmax = objects.map((o) => o.z_max)
     .concat(BHO.DISC_ORDER.flatMap((k) => CAT.discs?.[k]?.ecc_zmax.flatMap((l) => l.y) ?? []))
@@ -131,11 +218,40 @@
     onClick: (o) => select(o.id),
     ariaLabel: "Scatter plot of maximum height above the disc (log scale) against Galactic orbital eccentricity",
   });
-  scatters.push(lze, ecc);
+  const actions = new BHO.Scatter(document.getElementById("plot-actions"), {
+    x: (o) => o.act_x, y: (o) => o.act_y,
+    xLabel: "J_{φ} / J_{tot}   (J_{tot} = |J_{φ}| + J_{R} + J_{z})",
+    yLabel: "(J_{z} − J_{R}) / J_{tot}",
+    xDomain: [-1.15, 1.15], yDomain: [-1.15, 1.15], equalAspect: true,
+    decorate: decorateActions,
+    onHover: (o, ev) => onHover(actions, o, ev),
+    onClick: (o) => select(o.id),
+    ariaLabel: "Action-space diamond: the azimuthal action against the difference between the vertical and radial actions, each as a fraction of the total action",
+  });
+  const toomre = new BHO.Scatter(document.getElementById("plot-toomre"), {
+    x: (o) => o.v_phi, y: (o) => o.v_perp,
+    xErr: (o) => o.v_phi_err, yErr: (o) => o.v_perp_err,
+    xLabel: "Azimuthal velocity, v_{φ} [km/s]",
+    yLabel: "(v_{R}^{2} + v_{z}^{2})^{1/2} [km/s]",
+    xDomain: [vLSR - 650, vLSR + 150], yDomain: [0, 480], equalAspect: true, yFloor: 0,
+    decorate: decorateToomre,
+    onHover: (o, ev) => onHover(toomre, o, ev),
+    onClick: (o) => select(o.id),
+    ariaLabel: "Toomre diagram: azimuthal velocity (prograde positive) against the combined radial and vertical velocity, with circles of constant speed relative to the local standard of rest",
+  });
+  scatters.push(lze, ecc, actions, toomre);
   scatters.forEach((s) => s.setData(objects));
-  const discContours = (plane) => discs.map((k) => ({ key: k, lines: CAT.discs[k][plane] }));
-  lze.setContours(discContours("Lz_E"));
-  ecc.setContours(discContours("ecc_zmax"));
+  // substructure contours go underneath the disc contours, as in the paper figures
+  const PLANES = [[lze, "Lz_E"], [ecc, "ecc_zmax"], [actions, "actions"], [toomre, "toomre"]];
+  for (const [sc, plane] of PLANES) {
+    sc.setContours([
+      ...dodd.filter((g) => g.kind === "contour")
+        .map((g) => ({ key: g.key, lines: g[plane] ?? [], cls: "dodd", colour: `var(--${g.key})` })),
+      ...discs.map((k) => ({ key: k, lines: CAT.discs[k][plane] ?? [] })),
+    ]);
+    sc.setBackgroundPoints(dodd.filter((g) => g.kind === "points" && g[plane])
+      .map((g) => ({ key: g.key, x: g[plane].x, y: g[plane].y, colour: `var(--${g.key})` })));
+  }
 
   document.getElementById("reset-zoom").addEventListener("click", () => scatters.forEach((s) => s.resetZoom()));
 
@@ -299,11 +415,25 @@
     }
   }
 
+  // ================================================================ landing
+  const homeEl = document.getElementById("view-home");
+  const landing = new BHO.AllOrbits(document.getElementById("home-orbits"), bhs);
+  const NUM_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+  const numWord = (n) => NUM_WORDS[n] ?? String(n);
+  const fill = (key, text) => homeEl.querySelectorAll(`[data-fill="${key}"]`).forEach((e) => { e.textContent = text; });
+  fill("n-bh", numWord(bhs.length));
+  fill("n-gc", counts.get("gc") ?? 0);
+  fill("n-dwarf", counts.get("dwarf") ?? 0);
+  fill("n-stream", counts.get("stream") ?? 0);
+  fill("integration", `${d3.format("~g")(CAT.meta.integration_Myr / 1000)} Gyr`);
+  fill("max-dist", `${d3.format(".1f")(Math.ceil(d3.max(bhs, (o) => o.distance) * 10) / 10)} kpc`);
+
   // ================================================================ routing
   let galleryRendered = false;
   function route() {
     const parts = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
-    const view = parts[0] === "explore" ? "explore" : "gallery";  // the gallery is the landing view
+    // the animated overview of every black hole is the landing view
+    const view = parts[0] === "explore" || parts[0] === "gallery" ? parts[0] : "home";
     document.querySelectorAll(".view-tabs a").forEach((a) => {
       a.classList.toggle("active", a.dataset.view === view);
       if (a.dataset.view === view) a.setAttribute("aria-current", "page");
@@ -311,8 +441,17 @@
     });
     exploreEl.hidden = view !== "explore";
     galleryEl.hidden = view !== "gallery";
+    homeEl.hidden = view !== "home";
     BHO.tooltip.hide();
 
+    if (view === "home") {
+      exploreViewer.pause();
+      galleryViewer.pause();
+      binaryView.stop();
+      landing.start();
+      return;
+    }
+    landing.stop();
     if (view === "explore") {
       galleryViewer.pause();
       binaryView.stop();
