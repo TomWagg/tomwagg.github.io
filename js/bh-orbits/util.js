@@ -230,7 +230,7 @@
   BHO.tooltipHTML = function (o) {
     const bh = o.type === "bh";
     return `<div class="tt-head">${BHO.swatch(o.type)}<strong>${esc(o.name)}</strong></div>
-      <div class="tt-sub">${BHO.TYPES[o.type].short} · ${o.direction}${o.population ? ` · ${esc(o.population)}` : ""}</div>
+      <div class="tt-sub">${BHO.TYPES[o.type].short} · ${o.direction}${o.population ? ` · ${esc(o.population)}` : ""}${BHO.isCandidate?.(o) ? " · candidate" : ""}</div>
       <dl class="tt-grid">
         <dt>RA, Dec</dt><dd>${BHO.fmt(o.ra, 3)}°, ${BHO.fmt(o.dec, 3)}°</dd>
         <dt>l, b</dt><dd>${BHO.fmt(o.l, 2)}°, ${BHO.fmt(o.b, 2)}°</dd>

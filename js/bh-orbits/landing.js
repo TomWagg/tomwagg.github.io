@@ -10,6 +10,9 @@
   const MAX_ZOOM = 50;
 
   const shortName = (o) => o.name.replace(/^Gaia\s+/i, "");
+  /** Candidates are the black holes not flagged as high-confidence ("solid") detections. */
+  const isCand = (o) => !!o.confidence && o.confidence !== "solid";
+  BHO.isCandidate = isCand;
 
   class AllOrbits {
     /** @param {HTMLElement} el host element; @param {object[]} bhs catalogue entries */
@@ -23,6 +26,9 @@
       this.hover = null;
       this.holdUntil = 0;
       this.transform = d3.zoomIdentity;
+      this.showCand = false;  // the landing view opens on the high-confidence black holes only
+      this.onChange = null;   // called with the number shown whenever the candidates are toggled
+      const nCand = bhs.filter(isCand).length;
 
       el.classList.add("ao");
       el.innerHTML = `
@@ -30,12 +36,13 @@
           <svg class="ao-bg" aria-hidden="true"></svg>
           <canvas class="ao-full" aria-hidden="true"></canvas>
           <canvas class="ao-trails" aria-hidden="true"></canvas>
-          <svg class="ao-fg" role="img" aria-label="Animated orbits of all ${bhs.length} black holes in the X–Y and X–Z planes"></svg>
+          <svg class="ao-fg" role="img" aria-label="Animated orbits of the black holes in the X–Y and X–Z planes"></svg>
           <div class="ov-loading">Loading orbits…</div>
           <button type="button" class="btn btn-sm btn-outline-main ao-reset" hidden>Reset zoom</button>
         </div>
         <div class="ov-legend">
           <span><svg width="26" height="14" viewBox="0 0 26 14" aria-hidden="true"><path class="ao-swatch" d="M2,10Q10,2 19,7"/><circle class="ao-head" cx="19" cy="7" r="4"/></svg><i class="ao-leg-text">Black hole and its last <i class="ao-trail-len">250 Myr</i></i></span>
+          <span class="ao-leg-cand" hidden><svg width="26" height="14" viewBox="0 0 26 14" aria-hidden="true"><path class="ao-swatch cand" d="M2,10Q10,2 19,7"/><circle class="ao-head cand" cx="19" cy="7" r="4"/></svg>Candidate</span>
           <span><svg width="14" height="14" viewBox="-7 -7 14 14" aria-hidden="true">${BHO.SUN_GLYPH}</svg>Sun</span>
           <span><svg width="14" height="14" viewBox="-7 -7 14 14" aria-hidden="true">${BHO.GC_GLYPH}</svg>Galactic centre</span>
           <span><svg width="22" height="14" viewBox="0 0 22 14" aria-hidden="true"><line class="ctx-solar-circle" x1="1" x2="21" y1="7" y2="7"/></svg>Solar circle</span>
@@ -57,6 +64,7 @@
               <option value="500">500 Myr</option><option value="1000">1 Gyr</option>
             </select>
           </label>
+          ${nCand ? `<label class="ov-opt ao-cand-opt"><input type="checkbox" class="form-check-input ao-cand-toggle">Show ${nCand} candidates</label>` : ""}
         </div>`;
 
       this.stage = el.querySelector(".ao-stage");
@@ -86,6 +94,8 @@
         el.querySelector(".ao-trail-len").textContent = e.target.selectedOptions[0].textContent;
         this.drawFrame();
       });
+
+      el.querySelector(".ao-cand-toggle")?.addEventListener("change", (e) => this.setShowCand(e.target.checked));
 
       // hovering a black hole pauses the clock, highlights its orbit and shows its details
       const fg = el.querySelector(".ao-fg");
@@ -149,7 +159,9 @@
 
     async load() {
       const orbits = await Promise.all(this.bhs.map((o) => BHO.loadOrbit(o.id).catch(() => null)));
-      this.items = this.bhs.map((obj, i) => ({ obj, orbit: orbits[i] })).filter((d) => d.orbit);
+      // candidates first, so the high-confidence orbits and markers are drawn on top of them
+      this.items = this.bhs.map((obj, i) => ({ obj, orbit: orbits[i], cand: isCand(obj) })).filter((d) => d.orbit)
+        .sort((a, b) => b.cand - a.cand);
       this.loadingEl.hidden = true;
       if (!this.items.length) {
         this.loadingEl.textContent = "Sorry, the orbits could not be loaded.";
@@ -167,21 +179,38 @@
     }
 
     readColours() {
-      this.colour = getComputedStyle(this.el).getPropertyValue("--orbit").trim();
+      const cs = getComputedStyle(this.el);
+      this.colour = cs.getPropertyValue("--orbit").trim();
+      this.colourCand = cs.getPropertyValue("--orbit-cand").trim();
+    }
+
+    /** The items currently on show: the high-confidence black holes, plus the candidates if toggled on. */
+    get shown() {
+      return (this.items || []).filter((d) => this.showCand || !d.cand);
+    }
+
+    setShowCand(v) {
+      this.showCand = v;
+      this.setHover(null);
+      this.el.querySelector(".ao-leg-cand").hidden = !v;
+      this.lastW = null;  // force a new layout: the shared scale depends on which orbits are shown
+      this.layout();
+      this.onChange?.(this.showCand);
     }
 
     // ---------------------------------------------------------------- layout
     /** Sizes, unzoomed scales, canvases and the foreground markers (on resize only). */
     layout() {
-      if (!this.items?.length) return;
+      const shown = this.shown;
+      if (!shown.length) return;
       const W = Math.floor(this.el.clientWidth), vh = window.innerHeight;
       if (!W || (W === this.lastW && vh === this.lastVh)) return;
       this.lastW = W;
       this.lastVh = vh;
 
       // one shared, equal-aspect scale for every orbit (always including the Sun)
-      const xyMax = d3.max(this.items, (d) => d.orbit.xyMax);
-      const zMax = d3.max(this.items, (d) => d.orbit.zAbsMax);
+      const xyMax = d3.max(shown, (d) => d.orbit.xyMax);
+      const zMax = d3.max(shown, (d) => d.orbit.zAbsMax);
       const L = BHO.niceHalf(Math.max(xyMax * 1.06, R_SUN + 1.4));
       const Lz = Math.min(L, Math.max(zMax * 1.15, 0.12 * L));
       const k = Lz / L, m = { l: 52, r: 10, t: 6, b: 42 }, g = 10;
@@ -218,16 +247,16 @@
       const defs = fg.append("defs");
       // a transparent backdrop so the whole figure can be dragged, not just the markers
       fg.append("rect").attr("class", "ao-backdrop").attr("width", Wd).attr("height", H);
-      const labels = this.items.length <= LABEL_MAX;
+      const labels = shown.length <= LABEL_MAX;
       const panelRects = [[topXZ, kS], [topXY, S]];
       const layers = panelRects.map(([y, h], j) => {
         defs.append("clipPath").attr("id", `aof-${j}`).append("rect").attr("x", m.l).attr("y", y).attr("width", S).attr("height", h);
         return fg.append("g").attr("clip-path", `url(#aof-${j})`);
       });
-      for (const d of this.items) {
+      for (const d of shown) {
         d.heads = []; d.hits = [];
         layers.forEach((layer) => {
-          const gb = layer.append("g").attr("class", "ao-bh").attr("data-id", d.obj.id);
+          const gb = layer.append("g").attr("class", "ao-bh").classed("cand", d.cand).attr("data-id", d.obj.id);
           d.heads.push(gb.append("circle").attr("class", "ao-head").attr("r", 5));
           d.hits.push(gb.append("circle").attr("class", "ao-hit").attr("r", 12));
           if (layer === layers[1]) d.labelG = gb;
@@ -307,7 +336,7 @@
         { key: "xz", rect: [m.l, topXZ, S, kS], X: xs, Y: zs, yKey: "z" },
         { key: "xy", rect: [m.l, topXY, S, S], X: xs, Y: ys, yKey: "y" },
       ];
-      for (const d of this.items) {
+      for (const d of this.shown) {
         const o = d.orbit;
         if (!d.px) { d.px = new Float32Array(o.n); d.py = new Float32Array(o.n); d.pz = new Float32Array(o.n); }
         for (let i = 0; i < o.n; i++) { d.px[i] = xs(o.x[i]); d.py[i] = ys(o.y[i]); d.pz[i] = zs(o.z[i]); }
@@ -333,13 +362,16 @@
       ctx.clearRect(0, 0, this.geom.Wd, this.geom.H);
       ctx.lineWidth = 0.75;
       ctx.globalAlpha = 0.18;
-      ctx.strokeStyle = this.colour;
+      const shown = this.shown;
       for (const p of this.panels) {
         ctx.save();
         ctx.beginPath();
         ctx.rect(...p.rect);
         ctx.clip();
-        for (const d of this.items) this.strokePath(ctx, d, p.key === "xy" ? d.py : d.pz, 0, d.orbit.n - 1);
+        for (const d of shown) {
+          ctx.strokeStyle = d.cand ? this.colourCand : this.colour;
+          this.strokePath(ctx, d, p.key === "xy" ? d.py : d.pz, 0, d.orbit.n - 1);
+        }
         ctx.restore();
       }
       ctx.globalAlpha = 1;
@@ -351,11 +383,11 @@
       ctx.clearRect(0, 0, this.geom.Wd, this.geom.H);
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
-      ctx.strokeStyle = this.colour;
       const placed = [];
       const xyRect = this.panels[1].rect;
 
-      for (const d of this.items) {
+      for (const d of this.shown) {
+        ctx.strokeStyle = d.cand ? this.colourCand : this.colour;
         const o = d.orbit, before = this.t < o.t0 - o.dt / 2;
         const f = BHO.orbitIndex(o, this.t), i1 = Math.floor(f), pos = BHO.orbitAt(o, f);
         const i0 = Math.max(0, i1 - Math.round(this.trailMyr / o.dt));

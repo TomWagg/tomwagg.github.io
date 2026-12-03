@@ -18,6 +18,7 @@
   --grid-strong: #c3cacf;
   --orbit: #2a87ad;           /* selected object: rings, orbit lines */
   --orbit-soft: rgba(80, 163, 196, 0.18);
+  --orbit-cand: #d9822b;      /* candidate black holes on the landing page */
   --disc: #b4c6d4;            /* schematic Galactic disc */
   --forbidden: #eef1f3;       /* E < E_circ region in the Lz-E plot */
   --star: #f0a92e;            /* companion star in the binary schematic */
@@ -48,6 +49,7 @@ body.dark {
   --grid-strong: #5f5f5f;
   --orbit: #6cc7ea;
   --orbit-soft: rgba(108, 199, 234, 0.2);
+  --orbit-cand: #f0a35e;
   --disc: #5d7286;
   --forbidden: #3b3b3b;
   --c-bh: #ffffff;
@@ -408,6 +410,10 @@ body.dark .info-group h4 { color: var(--primary); }
 }
 .ao .ov-time { flex-basis: 140px; }  /* keep the controls on one row in the narrower landing column */
 .ao-swatch { fill: none; stroke: var(--orbit); stroke-width: 2; stroke-linecap: round; }
+.ao-swatch.cand { stroke: var(--orbit-cand); }
+.ao-head.cand, .ao-bh.cand .ao-head { fill: var(--orbit-cand); }
+.ao-cand-opt { cursor: pointer; }
+.ao-cand-opt .form-check-input { margin: 0; cursor: pointer; }
 
 .home-side { display: flex; flex-direction: column; gap: 1rem; }
 .home-lede { font-size: 1.15rem; line-height: 1.55; color: var(--ink-2); margin: 0; }

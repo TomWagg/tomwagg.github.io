@@ -418,10 +418,17 @@
   // ================================================================ landing
   const homeEl = document.getElementById("view-home");
   const landing = new BHO.AllOrbits(document.getElementById("home-orbits"), bhs);
-  const NUM_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+  const NUM_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+    "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
   const numWord = (n) => NUM_WORDS[n] ?? String(n);
   const fill = (key, text) => homeEl.querySelectorAll(`[data-fill="${key}"]`).forEach((e) => { e.textContent = text; });
-  fill("n-bh", numWord(bhs.length));
+  const nCand = bhs.filter(BHO.isCandidate).length;
+  const fillCounts = (showCand) => {
+    fill("n-bh", numWord(bhs.length - nCand));
+    fill("n-cand", showCand && nCand ? ` (and ${numWord(nCand)} candidates)` : "");
+  };
+  landing.onChange = fillCounts;
+  fillCounts(false);
   fill("n-gc", counts.get("gc") ?? 0);
   fill("n-dwarf", counts.get("dwarf") ?? 0);
   fill("n-stream", counts.get("stream") ?? 0);
